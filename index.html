@@ -146,7 +146,7 @@
 <body>
 
     <div class="container">
-        <h1>AI横断 v1.2</h1>
+        <h1>AI横断 v1.3</h1>
         
         <div class="api-note">
             <strong>APIキー設定（初回のみ）</strong><br>
@@ -214,7 +214,7 @@
         let parsedData = []; 
         let lastUsedModel = "";
 
-        const savedKey = localStorage.getItem('gemini_api_key_gnss');
+        const savedKey = localStorage.getItem('gemini_api_key_gnss') || localStorage.getItem('gemini_api_key_forest');
         if(savedKey) apiKeyInput.value = savedKey;
 
         let audioCtx = null; 
@@ -260,7 +260,11 @@
             }
         }
 
-        const MODEL_CANDIDATES = ["gemini-3.8-flash", "gemini-3.6-flash"];
+        // ==========================================
+        // Gemini API 呼び出し共通基盤 (Hydrogen優先・フォールバック付き・思考LOW固定)
+        // ==========================================
+        const MODEL_CANDIDATES = ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-2.5-flash"];
+        const FIXED_THINKING_LEVEL = "LOW";
 
         async function fetchWithTimeout(url, options, timeoutMs = 45000) {
             const controller = new AbortController();
@@ -272,14 +276,14 @@
         async function callGeminiWithFallback(apiKey, basePayload, onStatusUpdate) {
             let lastErrorMsg = "";
             for (const modelName of MODEL_CANDIDATES) {
-                if (onStatusUpdate) onStatusUpdate(modelName);
-                const isGemini3 = modelName.startsWith("gemini-3");
+                if (onStatusUpdate) onStatusUpdate(`${modelName} (${FIXED_THINKING_LEVEL})`);
+                const supportsThinking = modelName.startsWith("gemini-4") || modelName.startsWith("gemini-3");
                 const payloadWithThinking = JSON.parse(JSON.stringify(basePayload));
                 
-                if (isGemini3) {
+                if (supportsThinking) {
                     payloadWithThinking.generationConfig = {
                         ...(payloadWithThinking.generationConfig || {}),
-                        thinkingConfig: { thinkingLevel: "LOW" } 
+                        thinkingConfig: { thinkingLevel: FIXED_THINKING_LEVEL } 
                     };
                 }
                 
@@ -291,7 +295,7 @@
                     );
                     let data = await response.json();
                     
-                    if (data.error && response.status === 400 && isGemini3) {
+                    if (data.error && response.status === 400 && supportsThinking) {
                         response = await fetchWithTimeout(
                             `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`,
                             { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(basePayload) },
@@ -308,7 +312,9 @@
                     if (data.candidates && data.candidates[0] && data.candidates[0].content) {
                         const parts = data.candidates[0].content.parts || [];
                         const answerPart = parts.find(p => typeof p.text === 'string' && !p.thought) || parts.find(p => typeof p.text === 'string');
-                        if (answerPart) { return { text: answerPart.text, usedModel: modelName }; }
+                        if (answerPart) {
+                            return { text: answerPart.text, usedModel: `${modelName} [思考:${FIXED_THINKING_LEVEL}]` };
+                        }
                     }
                 } catch (err) {
                     lastErrorMsg = `[${modelName}] ${err.name === 'AbortError' ? 'タイムアウト(45秒超過)' : err.message}`;
@@ -519,17 +525,21 @@
             if(files.length === 0) { alert('野帳の画像を選択してください'); return; } 
             
             localStorage.setItem('gemini_api_key_gnss', apiKey); 
+            localStorage.setItem('gemini_api_key_forest', apiKey);
             btn.disabled = true; loading.style.display = 'block'; resultArea.style.display = 'none'; 
             
             let sec = 0;
             let timerId = null;
+            let activeModel = MODEL_CANDIDATES[0];
 
             try { 
-                const updateTimerUI = (modelName) => {
-                    loadingDetail.innerText = `画像解析中 (${modelName}を使用)... ${sec}秒経過`;
+                const updateTimerUI = (modelLabel) => {
+                    if (modelLabel) activeModel = modelLabel;
+                    loadingDetail.innerText = `画像解析中 (${activeModel}を使用)... ${sec}秒経過`;
                 };
                 
-                timerId = setInterval(() => { sec++; }, 1000);
+                updateTimerUI(`${MODEL_CANDIDATES[0]} (${FIXED_THINKING_LEVEL})`);
+                timerId = setInterval(() => { sec++; updateTimerUI(); }, 1000);
 
                 const prompt = `
                     あなたは測量データのデジタル化を行うアシスタントです。
