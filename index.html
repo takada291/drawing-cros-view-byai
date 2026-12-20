@@ -139,7 +139,7 @@
 <body>
 
     <div class="container">
-        <h1>AI横断 v1.4</h1>
+        <h1>AI横断 v1.4.1</h1>
         
         <div class="api-note">
             <strong>APIキー設定（初回のみ）</strong><br>
@@ -253,11 +253,11 @@
 
         // ==========================================
         // Gemini API 呼び出し共通基盤
-        // ・Hydrogen最優先、429/503時の保険として3.8 Flashへフォールバック
+        // ・Helium最優先、失敗時はHydrogenへロールバック（最終保険として3.8 Flash）
         // ・不要サンプリングパラメータを除外し、maxOutputTokens未制限で思考途切れを防止
         // ・アプリごとに thinkingLevel を引数指定可能（本アプリは LOW 固定）
         // ==========================================
-        const MODEL_CANDIDATES = ["gemini-4-hydrogen", "gemini-3.8-flash"];
+        const MODEL_CANDIDATES = ["gemini-helium", "gemini-4-hydrogen", "gemini-3.8-flash"];
         const APP_THINKING_LEVEL = "LOW";
 
         // Gemini 3.6以降で非推奨・エラー原因となる生成パラメータを除外するサニタイザー
@@ -287,7 +287,7 @@
 
             for (const modelName of MODEL_CANDIDATES) {
                 if (onStatusUpdate) onStatusUpdate(`${modelName} (${normalizedLevel})`);
-                const supportsThinking = modelName.startsWith("gemini-4") || modelName.startsWith("gemini-3");
+                const supportsThinking = modelName.includes("helium") || modelName.startsWith("gemini-4") || modelName.startsWith("gemini-3");
 
                 const cleanPayload = JSON.parse(JSON.stringify(basePayload));
                 cleanPayload.generationConfig = sanitizeGenerationConfig(cleanPayload.generationConfig);
